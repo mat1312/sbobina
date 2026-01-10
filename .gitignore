@@ -1,0 +1,7 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+temp_chunk_*.mp3
+*.tmp
+.DS_Store
