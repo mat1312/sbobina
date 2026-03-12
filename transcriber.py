@@ -123,7 +123,7 @@ def transcribe_file(file_path: str, language: str = "it", progress_callback=None
             try:
                 with open(chunk_file, "rb") as audio_file:
                     transcription = client.audio.transcriptions.create(
-                        model="whisper-1",
+                        model="gpt-4o-transcribe",
                         file=audio_file,
                         language=language,
                         response_format="text"
@@ -150,7 +150,7 @@ def _transcribe_direct(client: OpenAI, file_path: str, language: str) -> str:
     try:
         with open(file_path, "rb") as audio_file:
             transcription = client.audio.transcriptions.create(
-                model="whisper-1",
+                model="gpt-4o-transcribe",
                 file=audio_file,
                 language=language,
                 response_format="text"

@@ -61,64 +61,91 @@ def main():
         st.error("⚠️ OPENAI_API_KEY non configurata. Aggiungi la variabile d'ambiente.")
         st.stop()
 
-    # File uploader
-    uploaded_file = st.file_uploader(
-        "Trascina qui il tuo file",
-        type=["mp3", "mp4", "wav", "m4a", "webm", "ogg", "flac", "mpeg", "mpga"],
-        help="Formati supportati: MP3, MP4, WAV, M4A, WebM, OGG, FLAC"
-    )
+    # Sorgente file: upload o percorso locale
+    supported_ext = [".mp3", ".mp4", ".wav", ".m4a", ".webm", ".ogg", ".flac", ".mpeg", ".mpga", ".mkv"]
 
-    if uploaded_file is not None:
-        # Mostra info file
+    tab1, tab2 = st.tabs(["📤 Upload file", "📁 Percorso locale"])
+
+    with tab1:
+        uploaded_file = st.file_uploader(
+            "Trascina qui il tuo file",
+            type=[e.lstrip(".") for e in supported_ext],
+            help="Formati supportati: MP3, MP4, WAV, M4A, WebM, OGG, FLAC, MKV"
+        )
+
+    with tab2:
+        local_path = st.text_input(
+            "Percorso del file",
+            placeholder=r"es. C:\Users\...\input.mp4",
+            help="Per file grandi che non si possono caricare via browser"
+        )
+
+    # Determina il file da trascrivere
+    file_path = None
+    filename = None
+    needs_cleanup = False
+
+    if local_path:
+        lp = Path(local_path.strip())
+        if not lp.exists():
+            st.error(f"❌ File non trovato: {lp}")
+        elif lp.suffix.lower() not in supported_ext:
+            st.error(f"❌ Formato non supportato: {lp.suffix}")
+        else:
+            file_size_mb = lp.stat().st_size / (1024 * 1024)
+            st.info(f"📁 **{lp.name}** ({file_size_mb:.1f} MB)")
+            file_path = str(lp)
+            filename = lp.name
+    elif uploaded_file is not None:
         file_size_mb = uploaded_file.size / (1024 * 1024)
         st.info(f"📁 **{uploaded_file.name}** ({file_size_mb:.1f} MB)")
+        # Salva file temporaneo
+        suffix = Path(uploaded_file.name).suffix
+        with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+            tmp.write(uploaded_file.getbuffer())
+            file_path = tmp.name
+        filename = uploaded_file.name
+        needs_cleanup = True
 
-        # Bottone trascrivi
-        if st.button("🔄 Trascrivi", type="primary", use_container_width=True):
-            # Salva file temporaneo
-            suffix = Path(uploaded_file.name).suffix
-            with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
-                tmp.write(uploaded_file.getbuffer())
-                tmp_path = tmp.name
+    if file_path and st.button("🔄 Trascrivi", type="primary", use_container_width=True):
+        try:
+            # Progress bar
+            progress_bar = st.progress(0, text="Preparazione...")
+            status_text = st.empty()
 
-            try:
-                # Progress bar
-                progress_bar = st.progress(0, text="Preparazione...")
-                status_text = st.empty()
+            def update_progress(current, total):
+                if total > 0:
+                    progress = current / total
+                    progress_bar.progress(progress, text=f"Trascrizione chunk {current}/{total}...")
 
-                def update_progress(current, total):
-                    if total > 0:
-                        progress = current / total
-                        progress_bar.progress(progress, text=f"Trascrizione chunk {current}/{total}...")
+            # Ottieni durata se disponibile
+            duration = get_audio_duration(file_path)
+            if duration:
+                status_text.text(f"Durata audio: {duration/60:.1f} minuti")
 
-                # Ottieni durata se disponibile
-                duration = get_audio_duration(tmp_path)
-                if duration:
-                    status_text.text(f"Durata audio: {duration/60:.1f} minuti")
+            # Esegui trascrizione
+            progress_bar.progress(0.1, text="Avvio trascrizione...")
 
-                # Esegui trascrizione
-                progress_bar.progress(0.1, text="Avvio trascrizione...")
+            transcription = transcribe_file(
+                file_path,
+                language="it",
+                progress_callback=update_progress
+            )
 
-                transcription = transcribe_file(
-                    tmp_path,
-                    language="it",
-                    progress_callback=update_progress
-                )
+            progress_bar.progress(1.0, text="Completato!")
+            status_text.empty()
 
-                progress_bar.progress(1.0, text="Completato!")
-                status_text.empty()
+            # Salva in session state
+            st.session_state['transcription'] = transcription
+            st.session_state['filename'] = filename
 
-                # Salva in session state
-                st.session_state['transcription'] = transcription
-                st.session_state['filename'] = uploaded_file.name
+        except Exception as e:
+            st.error(f"❌ Errore: {str(e)}")
 
-            except Exception as e:
-                st.error(f"❌ Errore: {str(e)}")
-
-            finally:
-                # Cleanup file temporaneo
+        finally:
+            if needs_cleanup:
                 try:
-                    os.unlink(tmp_path)
+                    os.unlink(file_path)
                 except OSError:
                     pass
 
