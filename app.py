@@ -14,7 +14,7 @@ from fpdf import FPDF
 load_dotenv()
 
 # Import locale (dopo load_dotenv)
-from transcriber import transcribe_file, get_audio_duration
+from transcriber import transcribe_file, get_audio_duration, summarize_transcription
 
 
 # Configurazione pagina
@@ -38,16 +38,49 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 
-def create_pdf(text: str) -> bytes:
-    """Genera un PDF minimale con il testo trascritto."""
+def create_pdf(text: str, summary=None) -> bytes:
+    """Genera un PDF con trascrizione e riepilogo opzionale."""
     pdf = FPDF()
     pdf.add_page()
-    pdf.set_font("Helvetica", size=11)
     pdf.set_auto_page_break(auto=True, margin=15)
 
-    # Gestisci caratteri speciali
-    safe_text = text.encode('latin-1', 'replace').decode('latin-1')
-    pdf.multi_cell(0, 7, safe_text)
+    def safe(t: str) -> str:
+        return t.encode('latin-1', 'replace').decode('latin-1')
+
+    # Riepilogo (se presente, lo mette prima)
+    if summary:
+        pdf.set_font("Helvetica", "B", size=14)
+        pdf.cell(0, 10, "Riepilogo", new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(2)
+
+        pdf.set_font("Helvetica", "B", size=11)
+        pdf.cell(0, 7, "Sintesi", new_x="LMARGIN", new_y="NEXT")
+        pdf.set_font("Helvetica", size=11)
+        pdf.multi_cell(0, 7, safe(summary.summary))
+        pdf.ln(4)
+
+        if summary.key_points:
+            pdf.set_font("Helvetica", "B", size=11)
+            pdf.cell(0, 7, "Punti chiave", new_x="LMARGIN", new_y="NEXT")
+            pdf.set_font("Helvetica", size=11)
+            for point in summary.key_points:
+                pdf.multi_cell(0, 7, safe(f"  - {point}"))
+            pdf.ln(4)
+
+        if summary.action_items:
+            pdf.set_font("Helvetica", "B", size=11)
+            pdf.cell(0, 7, "Azioni da fare", new_x="LMARGIN", new_y="NEXT")
+            pdf.set_font("Helvetica", size=11)
+            for item in summary.action_items:
+                pdf.multi_cell(0, 7, safe(f"  - {item}"))
+            pdf.ln(4)
+
+        pdf.set_font("Helvetica", "B", size=14)
+        pdf.cell(0, 10, "Trascrizione completa", new_x="LMARGIN", new_y="NEXT")
+        pdf.ln(2)
+
+    pdf.set_font("Helvetica", size=11)
+    pdf.multi_cell(0, 7, safe(text))
 
     return bytes(pdf.output())
 
@@ -56,9 +89,12 @@ def main():
     st.title("🎙️ Speech to Text")
     st.markdown("Carica un file audio o video per trascriverlo automaticamente.")
 
-    # Verifica API key
+    # Verifica API keys
+    if not os.environ.get("ELEVENLABS_API_KEY"):
+        st.error("⚠️ ELEVENLABS_API_KEY non configurata. Aggiungi la variabile d'ambiente.")
+        st.stop()
     if not os.environ.get("OPENAI_API_KEY"):
-        st.error("⚠️ OPENAI_API_KEY non configurata. Aggiungi la variabile d'ambiente.")
+        st.error("⚠️ OPENAI_API_KEY non configurata (necessaria per il riepilogo). Aggiungi la variabile d'ambiente.")
         st.stop()
 
     # Sorgente file: upload o percorso locale
@@ -109,31 +145,16 @@ def main():
 
     if file_path and st.button("🔄 Trascrivi", type="primary", use_container_width=True):
         try:
-            # Progress bar
-            progress_bar = st.progress(0, text="Preparazione...")
-            status_text = st.empty()
-
-            def update_progress(current, total):
-                if total > 0:
-                    progress = current / total
-                    progress_bar.progress(progress, text=f"Trascrizione chunk {current}/{total}...")
-
-            # Ottieni durata se disponibile
+            # Durata file
             duration = get_audio_duration(file_path)
             if duration:
-                status_text.text(f"Durata audio: {duration/60:.1f} minuti")
+                st.caption(f"Durata audio: {duration/60:.1f} minuti")
 
-            # Esegui trascrizione
-            progress_bar.progress(0.1, text="Avvio trascrizione...")
+            # Trascrizione con spinner (ElevenLabs gestisce il file in un'unica chiamata)
+            with st.spinner("Trascrizione in corso con ElevenLabs Scribe v2..."):
+                transcription = transcribe_file(file_path, language="it")
 
-            transcription = transcribe_file(
-                file_path,
-                language="it",
-                progress_callback=update_progress
-            )
-
-            progress_bar.progress(1.0, text="Completato!")
-            status_text.empty()
+            st.success("Trascrizione completata!")
 
             # Salva in session state
             st.session_state['transcription'] = transcription
@@ -152,11 +173,39 @@ def main():
     # Mostra risultato se disponibile
     if 'transcription' in st.session_state and st.session_state['transcription']:
         st.markdown("---")
-        st.subheader("📝 Trascrizione")
 
         transcription = st.session_state['transcription']
 
-        # Text area con il testo (copiabile)
+        # --- Riepilogo automatico ---
+        if st.button("✨ Genera riepilogo", type="primary", use_container_width=True):
+            with st.spinner("Generazione riepilogo in corso..."):
+                try:
+                    summary = summarize_transcription(transcription)
+                    st.session_state['summary'] = summary
+                except Exception as e:
+                    st.error(f"❌ Errore nel riepilogo: {str(e)}")
+
+        if 'summary' in st.session_state:
+            summary = st.session_state['summary']
+
+            st.subheader("📋 Riepilogo")
+
+            st.markdown("**Sintesi**")
+            st.write(summary.summary)
+
+            if summary.key_points:
+                st.markdown("**Punti chiave**")
+                for point in summary.key_points:
+                    st.markdown(f"- {point}")
+
+            if summary.action_items:
+                st.markdown("**Azioni da fare**")
+                for item in summary.action_items:
+                    st.markdown(f"- [ ] {item}")
+
+        # --- Trascrizione ---
+        st.subheader("📝 Trascrizione")
+
         st.text_area(
             "Risultato",
             value=transcription,
@@ -173,13 +222,12 @@ def main():
         col1, col2 = st.columns(2)
 
         with col1:
-            # Copia - usa st.code che ha icona copia integrata
             if st.button("📋 Mostra per copiare", use_container_width=True):
                 st.code(transcription, language=None)
 
         with col2:
-            # Download PDF
-            pdf_bytes = create_pdf(transcription)
+            summary_data = st.session_state.get('summary', None)
+            pdf_bytes = create_pdf(transcription, summary=summary_data)
             filename = st.session_state.get('filename', 'audio')
             pdf_filename = Path(filename).stem + "_trascrizione.pdf"
 

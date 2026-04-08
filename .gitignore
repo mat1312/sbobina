@@ -5,3 +5,5 @@ __pycache__/
 temp_chunk_*.mp3
 *.tmp
 .DS_Store
+.claude/
+nul
