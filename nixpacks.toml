@@ -3,5 +3,8 @@ providers = ["python"]
 [phases.setup]
 nixPkgs = ["python311", "ffmpeg"]
 
+[variables]
+SBOBINA_ALLOW_LOCAL_PATHS = "false"
+
 [start]
-cmd = "streamlit run app.py --server.address 0.0.0.0 --server.port ${PORT:-8080} --server.headless true --server.maxUploadSize 0"
+cmd = "streamlit run src/sbobina/app.py --server.address 0.0.0.0 --server.port ${PORT:-8080} --server.headless true"

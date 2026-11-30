@@ -1,9 +1,19 @@
+# Secrets and local configuration
 .env
+.env.*
+!.env.example
+
+# Python
 .venv/
 __pycache__/
-*.pyc
-temp_chunk_*.mp3
-*.tmp
-.DS_Store
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# Local tools and OS files
 .claude/
-nul
+.DS_Store
+*.tmp

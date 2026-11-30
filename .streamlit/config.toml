@@ -1,2 +1,10 @@
 [server]
+# Recordings of long calls are large: allow uploads up to 10 GB.
 maxUploadSize = 10000
+
+[browser]
+gatherUsageStats = false
+
+[client]
+# Only the app: no "Deploy" button or developer menu.
+toolbarMode = "minimal"
